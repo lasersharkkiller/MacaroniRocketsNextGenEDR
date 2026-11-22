@@ -3,10 +3,17 @@
 On a scale of one to America, this NextGen EDR just made enterprise-grade defense free. Built by a Norton, carrying forward a name rooted in cybersecurity history, reimagined for modern threats.
 
 > **Naming.** The product is **Macaroni Rockets NextGen EDR**, from Macaroni Rockets LLC. The
-> rename is **complete as of v1.4.0**: the services are `MrEdr` (agent), `MrEdrFlt` (minifilter)
-> and `MrEdrElam` (ELAM), the binaries are `mredr.exe`, `mredr.sys`, `mredrelam.sys` and
-> `mredrhv.sys`, the data root is `C:\ProgramData\MacaroniRocketsEDR\`, and the telemetry fields
-> are `mredr.method` / `mredr.details` shipping to index `mrockets-edr`.
+> rename covers every identifier a deployment or a query can depend on **as of v1.4.0**: the
+> services are `MrEdr` (agent), `MrEdrFlt` (minifilter) and `MrEdrElam` (ELAM), the binaries are
+> `mredr.exe`, `mredr.sys`, `mredrelam.sys` and `mredrhv.sys`, the data root is
+> `C:\ProgramData\MacaroniRocketsEDR\`, and the telemetry fields are `mredr.method` /
+> `mredr.details` shipping to index `mrockets-edr`.
+>
+> It is **not** complete in one respect worth stating plainly, because it is what an analyst
+> sees: 172 string literals inside the driver still read `NortonEDR`. Some are operator-visible,
+> including the `procName` field of anti-tamper alert rows and messages of the form
+> `ANTI-TAMPER: NortonEDR delisted from PsLoadedModuleList`. These are cosmetic in effect, they
+> change no identifier anything can depend on, and they are not yet fixed.
 >
 > Two exceptions are deliberate, so that everything in this document stays greppable. **Source
 > directories keep their original names** (`NortonEDR/`, `NortonEDRDriver/`, `NortonEDRElam/`,
@@ -43,12 +50,28 @@ capability lane reporting ARMED on a clean boot.
 * **The agent does not run as AM-PPL.** Same entitlement, same reason. An administrator can stop
   the agent, and `Microsoft-Windows-Threat-Intelligence` ETW is unavailable. See the ETW-TI section.
 * **The hypervisor is not shipped.** Demand-start, lab and research use only.
+* **The user-mode hook DLL is not shipped.** `HookDll.dll` provides the user-mode half of API
+  interception: **83 distinct detection types across 101 hook call sites**, plus two more whose
+  type is resolved at runtime. No release up to and including v1.4.0 carried it. CI did build it,
+  as part of the solution, and then staged only `mredr.exe`; the canonical build script did not
+  build it at all until 2026-11-22. On a host installed from such a release those call-site
+  detections are **unmeasured, which is not the same as clean**. Several categories it covers also
+  have independent kernel lanes that DO ship, so read its absence as losing the user-mode view
+  rather than a whole capability; detections it carries include the TLS-callback tamper guard, VEH
+  and hardware-breakpoint hook detection, and the `NtQuerySystemInformation` process-list
+  deception. It is unsigned: for a process created with `BLOCK_NON_MICROSOFT_BINARIES` the driver
+  clears `MITIGATION_SIGNATURE_OPT_IN` so it can map, and elsewhere it maps normally. That
+  mitigation demands a *Microsoft* signature, so code-signing this DLL would not remove that step.
+  The v1.4.0 agent configures kernel APC injection whether or not the DLL is present, and the
+  driver then reports a per-process row reading `HookDll coverage gap: pid=<n> (<name>) is RUNNING
+  and unprotected, and HookDll never mapped into it within 5s`.
 * **The product does not register with Windows Security Center**, which also requires MVI. It
   coexists with Microsoft Defender rather than replacing it; expect both to be active.
 * **The BYOVD runtime blocklist is inert.** It reads a value written by out-of-band update tooling
   that is not part of this release.
 
-Everything else in this document describes shipped, loaded code.
+Everything else in this document describes shipped, loaded code, except the components named
+above and the `AmsiProvider.dll` section, which is also not shipped.
 
 ---
 
@@ -221,7 +244,7 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 - The agent hosts a multi-client pipe server thread; each client connection is dispatched to a detached thread for concurrent handling
 - `DllMain` calls `InstallHooks`/`RemoveHooks` automatically; exports allow explicit control
 - **Kernel APC injection** — `DllInjector.cpp` hooks `ImageLoadNotifyRoutine`; on every `ntdll.dll` map the loading thread is used as the APC target (`PsGetCurrentThread()`); path buffer allocated in the target process via `ZwAllocateVirtualMemory(NtCurrentProcess())` while attached; `KeInitializeApc`/`KeInsertQueueApc` queues `LoadLibraryW(hookDllPath)` for user-mode delivery; system processes (`smss`, `csrss`, `wininit`, `lsass`) and the agent itself are excluded
-- **IOCTL `NORTONAV_SET_INJECT_CONFIG`** — at startup the agent sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection activates automatically for all subsequent process creations
+- **IOCTL `NORTONAV_SET_INJECT_CONFIG`** — at startup the agent sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection then applies to all subsequent process creations. Since 2026-11-22 the agent checks the DLL is actually present first and skips this IOCTL when it is not, which leaves the driver unconfigured (`TryInject` returns on its first line) rather than queueing injections of a path that is not there
 
 ### Adversary Deception
 
