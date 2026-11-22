@@ -1,20 +1,68 @@
-# NortonAntivirusNextGenEDR
+# MacaroniRocketsNextGenEDR
 
-On a scale of one to America, this NextGen Norton Antivirus EDR just made enterprise-grade defense free. Built by a Norton, carrying forward a name rooted in cybersecurity history, reimagined for modern threats.
+On a scale of one to America, this NextGen EDR just made enterprise-grade defense free. Built by a Norton, carrying forward a name rooted in cybersecurity history, reimagined for modern threats.
+
+> **Naming.** The product is **Macaroni Rockets NextGen EDR**, from Macaroni Rockets LLC. The
+> rename is **complete as of v1.4.0**: the services are `MrEdr` (agent), `MrEdrFlt` (minifilter)
+> and `MrEdrElam` (ELAM), the binaries are `mredr.exe`, `mredr.sys`, `mredrelam.sys` and
+> `mredrhv.sys`, the data root is `C:\ProgramData\MacaroniRocketsEDR\`, and the telemetry fields
+> are `mredr.method` / `mredr.details` shipping to index `mrockets-edr`.
+>
+> Two exceptions are deliberate, so that everything in this document stays greppable. **Source
+> directories keep their original names** (`NortonEDR/`, `NortonEDRDriver/`, `NortonEDRElam/`,
+> `NortonEDRHypervisor/`): they are internal and unshipped, and renaming them would cascade into
+> every project file, include path and CI path for no user-visible gain. And the **minifilter's
+> `.inf` keeps its filename** while the identifiers inside it are renamed. So a built driver
+> package legitimately contains `NortonEDRDriver.inf` next to `mredr.sys` and `mredrflt.cat`.
+>
+> The rename was done as one coordinated change rather than a search and replace, because four
+> registry paths are resolved from the service name at runtime and the anti-tamper gate protects
+> all five services by a shared name prefix rather than by enumeration. A source-only rename
+> causes silent capability loss, not a build error.
+
+## Current release: v1.4.0
+
+**What ships, and is signed:**
+
+| component | file | signature |
+|---|---|---|
+| filesystem minifilter | `mredr.sys` + `mredrflt.cat` | **Microsoft attestation** (`Third Party Component CA 2014`), verified with `signtool verify /kp` |
+| user-mode agent | `mredr.exe` | EV code-signing, Macaroni Rockets LLC, SHA-384, timestamped |
+
+The driver loads on retail Windows with no test signing and no policy changes. Validated before
+release at **33 PASS / 0 MISS / 0 false positives** on the positive detection suite, with every
+capability lane reporting ARMED on a clean boot.
+
+**What does NOT ship, and why.** Read this before taking the capability list below at face value:
+
+* **The ELAM boot driver is not shipped.** A production Early Launch Anti-Malware certificate
+  requires Microsoft Virus Initiative membership, which this project does not have, and no
+  certificate authority sells one. Boot-driver verdicts are therefore **unmeasured, which is not
+  the same as clean**. The ELAM builds and works test-signed for lab use, and the product reports
+  the missing boot trust anchor at startup instead of staying quiet about it.
+* **The agent does not run as AM-PPL.** Same entitlement, same reason. An administrator can stop
+  the agent, and `Microsoft-Windows-Threat-Intelligence` ETW is unavailable. See the ETW-TI section.
+* **The hypervisor is not shipped.** Demand-start, lab and research use only.
+* **The product does not register with Windows Security Center**, which also requires MVI. It
+  coexists with Microsoft Defender rather than replacing it; expect both to be active.
+* **The BYOVD runtime blocklist is inert.** It reads a value written by out-of-band update tooling
+  that is not part of this release.
+
+Everything else in this document describes shipped, loaded code.
+
+---
 
 A Windows kernel-mode EDR featuring an Intel VT-x hypervisor with EPT-based memory monitoring, Early Launch Anti-Malware (ELAM) boot driver classification, adversary deception via EPT shadow-page credential poisoning, kernel-level telemetry, hook detection, process & PE scanning, filesystem minifilter with ransomware detection, WFP network callout with port blocking, AMSI bypass detection, user-mode API interception, ETW integration, YARA/Sigma/Capa detection engines, and Sysmon/SACL enrichment.
-
-I have to surface from my underground bunker to push these updates.
 
 ---
 
 ## Defensive Capabilities
 
 ### Hypervisor (Intel VT-x)
-- Standalone pure-WDM kernel driver (`NortonEDRHypervisor.sys`) implementing a thin Type-1 style VMM using Intel VT-x; the existing Windows kernel becomes the guest and runs unmodified in VMX non-root operation
+- Standalone pure-WDM kernel driver (`mredrhv.sys`) implementing a thin Type-1 style VMM using Intel VT-x; the existing Windows kernel becomes the guest and runs unmodified in VMX non-root operation. **Not shipped in releases**: demand-start, lab and research use only
 - **Initialization** — `KeIpiGenericCall` broadcasts per-CPU VMX setup atomically: CPUID vendor check → `IA32_FEATURE_CONTROL` lock verification → CR0/CR4 fixed-bit adjustment → VMXON region + VMCS + MSR bitmap + EPT allocation → `VMXON` → VMCS configuration → `VMLAUNCH`; guest resumes at the captured `GUEST_RIP` continuation label in the MASM stub
 - **VM exit handler** — `HvVmExitStub` (MASM) captures all 15 GPRs on the per-CPU host stack and calls `HvHandleVmExit` (C++) which dispatches on `VM_EXIT_REASON`:
-  - **CPUID** — hides VMX capability (CPUID.1:ECX bit 5), sets hypervisor-present bit, exposes custom HV leaf at `0x40000000` with "NortonEDR HV" signature
+  - **CPUID** — hides the hypervisor rather than advertising it: clears VMX capability (CPUID.1:ECX bit 5), **clears** the hypervisor-present bit (CPUID.1:ECX bit 31, the most common VM-detection check), returns zeros across the whole vendor-leaf range `0x40000000`–`0x4FFFFFFF` so no hypervisor appears present, clears the AMD SVM and present-bit mirrors at `0x80000001`, and zeros the TSC/crystal frequency leaves `0x15`/`0x16` so a guest cannot catch a TSC discrepancy. The VMM's own identity is reachable **only via `VMCALL`**, never via CPUID
   - **CR3 access** — every CR3 write (process switch) is intercepted and logged: `(old CR3 → new CR3, CPU, RIP)` — foundation for per-process policy enforcement
   - **CR0 write** — alerts if `CR0.WP` (Write Protect) is being cleared by the guest (kernel DKOM defense)
   - **MSR write (IA32_LSTAR)** — detects writes to the SYSCALL target MSR at the hardware level, below all kernel hooks; emits a Critical alert with old/new values and RIP
@@ -31,7 +79,7 @@ I have to surface from my underground bunker to push these updates.
 - **Unload** — IPI broadcast sets `g_HvShutdown`, triggers VMCALL exit in which the handler issues `VMXOFF` before returning, restoring VMX root operation; all VMX regions and EPT tables freed per-CPU
 
 ### Early Launch Anti-Malware (ELAM)
-- Standalone pure-WDM kernel driver (`NortonEDRElam.sys`) registered with `StartType=0` and `LoadOrderGroup=Early-Launch` — loaded by the Windows boot loader before every other boot-start driver
+- Standalone pure-WDM kernel driver (`mredrelam.sys`) registered with `StartType=0` and `LoadOrderGroup=Early-Launch` — loaded by the Windows boot loader before every other boot-start driver
 - **Boot driver callback** — `IoRegisterBootDriverCallback` registers `NortonElamBootDriverCallback`; called once per boot-start driver before the loader initialises it
 - **Classification logic** (evaluated in priority order):
   1. **Signature/integrity failure** — `BDCB_IMAGE_FLAG_FAILED_CODE_INTEGRITY` / `BDCB_IMAGE_FLAG_FAILED_IMAGE_HASH` → `KnownBadImage`; if `BDCB_IMAGE_FLAG_SYSTEM_CRITICAL` is also set → `KnownBadImageBootCritical` (triggers BSOD rather than silently skipping the driver)
@@ -40,7 +88,7 @@ I have to surface from my underground bunker to push these updates.
   4. **Default** → `UnknownImage` (loader decides)
 - **Boot-phase statistics** — total/good/bad/unknown/verify-failed counters emitted to `DbgPrint` at `BdCbStatusOptionalDriversComplete`
 - **ETW provider** (`A1B2C3D4-E5F6-7890-ABCD-EF1234567890`) — `EtwRegister` at driver load; three event IDs: `BootDriverClassified(1)`, `KnownBadBlocked(2)`, `VerifyFailed(3)`; each carries the image name (UTF-16) and classification code — accessible to xperf, WPA, and SIEM collectors without the TUI running
-- **Secure ETW events (reception)** — ELAM-registered components gain access to protected ETW providers (e.g. `Microsoft-Windows-Threat-Intelligence`) via `EtwRegisterSecurityProvider`; the main `NortonEDRDriver` requests the ELAM handoff token post-boot to activate full ETW-TI reception in the running system
+- **Secure ETW events (reception)** — ⚠ **NOT IMPLEMENTED, and not available in the current signing posture.** This previously claimed the driver activated ETW-TI reception via `EtwRegisterSecurityProvider`. It does not: that API appears nowhere in the driver. The only ELAM mechanism is the `NORTONAV_GET_ELAM_HANDOFF` IOCTL, which hands a cookie **to the user-mode agent** so the agent can configure itself as AntiMalware-Light PPL. ETW-TI is then consumed in user mode (see the ETW-TI Consumer section), and that consumption requires AM-PPL, which requires an antimalware EKU issued only through Microsoft Virus Initiative membership. An EV code-signing certificate cannot carry it. **Measured on a test-signed build: the lane never establishes and the product reports its own `CAPABILITY LOST: ETW lane ETW-TI ... Threat-Intelligence telemetry is BLIND`.**
 - ELAM unload writes final boot-phase statistics to `DbgPrint` and calls `IoUnregisterBootDriverCallback` + `EtwUnregister`
 
 ### Filesystem Minifilter (FsFilter)
@@ -113,9 +161,40 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 - Fields per event: process name, message, PID, scooped address
 
 #### ETW-TI Consumer (Microsoft-Windows-Threat-Intelligence)
+
+> ⚠ **GATED CAPABILITY — NOT AVAILABLE IN THE CURRENT SIGNING POSTURE. Do not count the
+> detections below as coverage.**
+>
+> `Microsoft-Windows-Threat-Intelligence` can only be consumed by an **AntiMalware-Light PPL**
+> process. Becoming one requires an image signed with the **antimalware EKU**, which is issued
+> only through **Microsoft Virus Initiative** membership; an EV code-signing certificate cannot
+> carry it. The agent's own gate (`NavImageHasAntimalwareEku`) therefore refuses to apply
+> `SERVICE_LAUNCH_PROTECTED_ANTIMALWARE_LIGHT`, and the ETW-TI session never establishes.
+>
+> Measured on the test-signed build, twice: `sc qprotection MrEdr` = `NONE`, and the product
+> reports `CAPABILITY LOST (FINAL): ETW lane ETW-TI will not be retried again —
+> Threat-Intelligence telemetry is BLIND`. That row is emitted at Info and tagged
+> `(EXPECTED: needs AM-PPL, this build cannot be)` precisely because it is a permanent property
+> of the build rather than a fault — but **Info does not mean harmless, it means expected**. The
+> lane is off.
+>
+> The code below is implemented and correct; it is the *entitlement* that is missing. Treat
+> everything in this section as available only on an MVI-signed build, and attribute none of it
+> to the shipping product until that exists.
+
 - Starts a real-time ETW session for `{F4E1897C-BB5D-5668-F1D8-040F4D8DD344}` via `StartTrace` + `EnableTraceEx2`
-- Surfaces remote injection operations: `AllocVM-Remote`, `ProtectVM-Remote`, `MapView-Remote`, `QueueUserAPC-Remote`, `SetThreadContext-Remote`, `WriteVM-Remote`, `ReadVM-Remote`
-- Falls back gracefully with an informational message if the process lacks PPL or `SeSystemEnvironmentPrivilege`
+- *Would surface* remote injection operations: `AllocVM-Remote`, `ProtectVM-Remote`, `MapView-Remote`, `QueueUserAPC-Remote`, `SetThreadContext-Remote`, `WriteVM-Remote`, `ReadVM-Remote`
+- Falls back with an Info-severity capability-loss row if the process is not PPL-AM. ⚠ The older
+  note that `SeSystemEnvironmentPrivilege` is a sufficient alternative is **stale**: on current
+  Windows the Threat-Intelligence provider is PPL-anti-malware only, so the privilege route does
+  not open the lane.
+- 🔑 **What still covers this ground without ETW-TI:** cross-process injection is observed by
+  other, ungated lanes — the kernel `NtWriteVirtualMemory` hook's MZ/PE check on remote writes,
+  the VAD walk for unbacked executable regions, thread-call-stack inspection, and the
+  user-mode API hooks on `VirtualAllocEx` / `WriteProcessMemory` / `CreateRemoteThread` /
+  `SetThreadContext`. ETW-TI would add kernel-sourced, hook-independent confirmation of the same
+  operations; its absence is a loss of corroboration and of resistance to hook removal, not a
+  total blind spot for injection.
 
 #### Additional ETW Consumers
 - **PowerShell script-block logging** — `Microsoft-Windows-PowerShell/Operational` EID 4104; script content routed through Sigma-Lite rule engine
@@ -139,10 +218,10 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 - **Trampolines** per hook: displaced prologue bytes (14) + `JMP` back to `target+14`; allocated in a single `PAGE_EXECUTE_READWRITE` pool; `GetCallThrough()` returns the trampoline when inline hooks are active so IAT stubs don't re-enter the patched prologue
 - **SetWindowsHookEx** intentionally excluded — it reaches only GUI message-loop threads and is irrelevant for the targeted injection/persistence APIs
 - Telemetry reported via named pipe `\\.\pipe\NortonEDR_HookDll` using a tab-delimited line protocol (`SEVERITY\tCALLER_PID\tAPI_NAME\tTARGET_PID\tDETAIL\n`)
-- NortonEDR hosts a multi-client pipe server thread; each client connection is dispatched to a detached thread for concurrent handling
+- The agent hosts a multi-client pipe server thread; each client connection is dispatched to a detached thread for concurrent handling
 - `DllMain` calls `InstallHooks`/`RemoveHooks` automatically; exports allow explicit control
-- **Kernel APC injection** — `DllInjector.cpp` hooks `ImageLoadNotifyRoutine`; on every `ntdll.dll` map the loading thread is used as the APC target (`PsGetCurrentThread()`); path buffer allocated in the target process via `ZwAllocateVirtualMemory(NtCurrentProcess())` while attached; `KeInitializeApc`/`KeInsertQueueApc` queues `LoadLibraryW(hookDllPath)` for user-mode delivery; system processes (`smss`, `csrss`, `wininit`, `lsass`) and NortonEDR itself are excluded
-- **IOCTL `NORTONAV_SET_INJECT_CONFIG`** — at startup NortonEDR sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection activates automatically for all subsequent process creations
+- **Kernel APC injection** — `DllInjector.cpp` hooks `ImageLoadNotifyRoutine`; on every `ntdll.dll` map the loading thread is used as the APC target (`PsGetCurrentThread()`); path buffer allocated in the target process via `ZwAllocateVirtualMemory(NtCurrentProcess())` while attached; `KeInitializeApc`/`KeInsertQueueApc` queues `LoadLibraryW(hookDllPath)` for user-mode delivery; system processes (`smss`, `csrss`, `wininit`, `lsass`) and the agent itself are excluded
+- **IOCTL `NORTONAV_SET_INJECT_CONFIG`** — at startup the agent sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection activates automatically for all subsequent process creations
 
 ### Adversary Deception
 
@@ -162,9 +241,9 @@ A four-layer deception stack that serves false data to attackers instead of bloc
 - Alert includes the accessing process name and PID for immediate attribution
 
 **Layer 3 — Kernel LSASS read buffer patching** (`NortonEDRDriver/src/SyscallsTracing.cpp`, `HookDll/HookDll.cpp`)
-- *Kernel path*: `NtReadVmHandler` (the alt-syscall pre-call hook for `NtReadVirtualMemory`) detects cross-process reads targeting LSASS; when the output buffer is already kernel-mapped, `DeceptionEngine::PatchLsassReadBuffer()` walks it in 8-byte aligned 16-byte windows and replaces values that match the NTLM-hash heuristic (≥8 non-zero bytes, high-byte ≥5, max run ≤4) with the canary hash in place
+- *Kernel path*: **🚨 NOT ACTIVE in shipped builds.** `NtReadVmHandler` is reached only from `SyscallsUtils::SyscallHandler` (`SyscallsTracing.cpp:622`), the alt-syscall dispatch, and the `InitAltSyscallHandler` call is commented out at `DriverEntry.cpp:1539` because registering an alt-syscall handler bugchecks PatchGuard 0x109. `DeceptionEngine::PatchLsassReadBuffer()` therefore never runs. This is a consequence of a deliberate stability choice, not a latent bug, and the code is retained intact: it detects cross-process reads targeting LSASS and, when the output buffer is already kernel-mapped, walks it in 8-byte aligned 16-byte windows replacing values that match the NTLM-hash heuristic (≥8 non-zero bytes, high-byte ≥5, max run ≤4) with the canary hash in place. **The LSASS deception that actually runs today is the user-mode path below.**
 - *User-mode path*: `HookDll`'s `Hook_ReadProcessMemory` fires post-read (after the real syscall completes); `IsLsassHandle()` confirms the target is lsass.exe; `PatchNtlmHashesInBuffer()` applies the same heuristic walk on the user-mode output buffer; patch count is reported via the named pipe
-- The attacker's process receives a buffer with canary hashes in place of real credentials; Mimikatz and similar tools parse and display the fake data without error
+- Via the user-mode path, the attacker's process receives a buffer with canary hashes in place of real credentials; Mimikatz and similar tools parse and display the fake data without error. Note the scope that follows from the kernel path being inactive: this covers readers that go through the hooked `ReadProcessMemory`, not one issuing a direct syscall
 
 **Layer 4 — Hypervisor EPT shadow-page deception** (`NortonEDRHypervisor/src/HvDeception.cpp`)
 - Uses EPT Monitor Trap Flag (MTF) split-page hooking to serve a decoy 4 KB page to any reader of LSASS credential cache pages, while LSASS itself continues to use the real data
@@ -174,7 +253,7 @@ A four-layer deception stack that serves false data to attackers instead of bloc
 - `HvDeceptionInit()` / `HvDeceptionCleanup()` called from `HvEntry.cpp` `DriverEntry` / `HvUnload`; EPT read violation dispatch wired into `HvHandleVmExit` before the general `HvEptHandleViolation` path
 
 **NtQuerySystemInformation process list falsification** (`HookDll/HookDll.cpp`)
-- `Hook_NtQuerySystemInformation` intercepts class 5 (`SystemProcessInformation`) calls; walks the `SYSTEM_PROCESS_INFORMATION` linked list and unlinks entries whose image names match known EDR process names (`NortonEDR.exe`, `nortonav.exe`, `MsMpEng.exe`, `SentinelAgent.exe`, `CSFalconService.exe`) by patching `NextEntryOffset`; first-entry removal uses `MoveMemory` to slide the buffer
+- `Hook_NtQuerySystemInformation` intercepts class 5 (`SystemProcessInformation`) calls; walks the `SYSTEM_PROCESS_INFORMATION` linked list and unlinks entries whose image names match known EDR process names (`NortonEDR.exe`, `mredr.exe`, `MsMpEng.exe`, `SentinelAgent.exe`, `CSFalconService.exe`) by patching `NextEntryOffset`; first-entry removal uses `MoveMemory` to slide the buffer
 - A decoy `svchost_config.exe` entry is injected as a honeypot — any tool that specifically enumerates for and interacts with this process is immediately flagged
 
 ### Weaver Ant / China Chopper APT Coverage
@@ -200,17 +279,17 @@ Targeted detections for Sygnia-documented Weaver Ant (Chinese-nexus APT) techniq
 - Process context cache enrichment: parent PID and image path appended to detection details
 
 ### Logging & API
-- Persistent JSONL telemetry logging to `nortonav_events.jsonl`
+- Persistent JSONL telemetry logging to `events.jsonl`
 - Trace targeting (`--trace`) with optional child-process inheritance (`--trace-children`)
 - Local REST API on `127.0.0.1` — endpoints: `/api/stats`, `/api/events`, `/api/processes`, `/api/reset`
 
 ### Elasticsearch Forwarding
 - Background shipper thread batches detection events and POSTs to an Elasticsearch `/_bulk` endpoint via WinHTTP
-- Events emitted as **ECS (Elastic Common Schema)** documents — `@timestamp`, `agent.name`, `host.name`, `event.kind/category/severity/action`, `process.pid`, `rule.name`, `message`, `nortonav.method`, `nortonav.details`
+- Events emitted as **ECS (Elastic Common Schema)** documents — `@timestamp`, `agent.name`, `host.name`, `event.kind/category/severity/action`, `process.pid`, `rule.name`, `message`, `mredr.method`, `mredr.details`
 - Severity mapped to ECS numeric scale: Critical=100, High=75, Medium=50, Low=25, Info=10
 - Configurable batch size (50 events) and flush interval (5 s); queue capped at 1 000 events
 - Supports **API key** auth (`--elastic-api-key`) or **HTTP Basic** auth (`--elastic-user` / `--elastic-pass`); optional TLS verification skip (`--elastic-no-verify`) for self-signed certs
-- Default index: `nortonav-edr`; enabled via `--elastic-host https://host:9200`
+- Default index: `mrockets-edr`; enabled via `--elastic-host https://host:9200`
 
 ---
 
@@ -218,21 +297,29 @@ Targeted detections for Sygnia-documented Weaver Ant (Chinese-nexus APT) techniq
 
 ### Running pre-built binaries (GitHub Releases)
 
-Pre-compiled binaries are available on the [Releases](../../releases) page. The release ships the core EDR: the kernel driver (`nortonav.sys`), the user-mode agent (`nortonav.exe`), and its user-mode components (`HookDll.dll`, `AmsiProvider.dll`). The kernel driver is signed through **Microsoft's Windows Hardware Compatibility Program** (attestation signing) — it chains to the *Microsoft Windows Hardware Compatibility Publisher* root, so it loads on stock production and Secure Boot systems **without enabling test signing**. The user-mode binaries are EV code-signed. No `bcdedit` changes are required.
+Pre-compiled binaries are available on the [Releases](../../releases) page. Because the drivers are test-signed (not production-signed), the target machine must have test signing enabled before loading them:
 
-> **Note:** the optional **hypervisor** (`NortonEDRHypervisor.sys` — EPT-based memory monitoring) and **ELAM** (`NortonEDRElam.sys` — boot-driver classification) components are **build-from-source only** and are *not* included in the pre-built release.
+```
+bcdedit /set testsigning on
+```
 
-**Runtime requirements:**
+Reboot after running this command. To disable test signing after use:
+
+```
+bcdedit /set testsigning off
+```
+
+**Additional runtime requirements:**
 - Windows 10 20H1 or later (x64)
-- `capa.exe` (FLARE) on `PATH` or alongside `NortonEDR.exe` for capabilities scanning
-- Intel CPU with VT-x and EPT support — only if building and loading the optional hypervisor component
+- Intel CPU with VT-x and EPT support (for `mredrhv.sys`)
+- `capa.exe` (FLARE) on `PATH` or alongside `mredr.exe` for capabilities scanning
 
 ### Building from source
 
 - Windows 10 20H1–22H2 test VM in `TESTSIGNING` mode
 - Visual Studio 2022, C++20, WDK (or EWDK)
 - vcpkg with `yara` package installed
-- `capa.exe` (FLARE) on `PATH` or alongside the NortonEDR binary for capabilities scanning
+- `capa.exe` (FLARE) on `PATH` or alongside the agent binary for capabilities scanning
 
 ---
 
