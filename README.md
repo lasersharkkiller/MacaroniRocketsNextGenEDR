@@ -9,25 +9,37 @@ On a scale of one to America, this NextGen EDR just made enterprise-grade defens
 > `C:\ProgramData\MacaroniRocketsEDR\`, and the telemetry fields are `mredr.method` /
 > `mredr.details` shipping to index `mrockets-edr`.
 >
-> It is **not** complete in one respect worth stating plainly, because it is what an analyst
-> sees: 172 string literals inside the driver still read `NortonEDR`. Some are operator-visible,
-> including the `procName` field of anti-tamper alert rows and messages of the form
-> `ANTI-TAMPER: NortonEDR delisted from PsLoadedModuleList`. These are cosmetic in effect, they
-> change no identifier anything can depend on, and they are not yet fixed.
+> It is essentially complete inside the driver. Counted by grep on 2026-12-03: **1** string
+> literal still reads `NortonEDR`, **6** read `MacaroniRocketsEDR`, and **171** read `MrEdr`.
+> None of the remainder is an identifier anything can depend on.
+>
+> An earlier version of this paragraph claimed 172 literals still carried the old name and quoted
+> an alert string of the form `ANTI-TAMPER: ... delisted from PsLoadedModuleList`. No such string
+> exists in the source; the driver's anti-tamper rows all begin `ANTI-TAMPER CRITICAL:`. The
+> paragraph had been rewritten by a blanket search and replace, which swapped the very name it
+> existed to warn about and left the claim self-refuting. It is restated here from measurement.
 >
 > Two exceptions are deliberate, so that everything in this document stays greppable. **Source
 > directories keep their original names** (`NortonEDR/`, `NortonEDRDriver/`, `NortonEDRElam/`,
 > `NortonEDRHypervisor/`): they are internal and unshipped, and renaming them would cascade into
 > every project file, include path and CI path for no user-visible gain. And the **minifilter's
 > `.inf` keeps its filename** while the identifiers inside it are renamed. So a built driver
-> package legitimately contains `NortonEDRDriver.inf` next to `mredr.sys` and `mredrflt.cat`.
+> package legitimately contains `NortonEDRDriver.inf` next to `mredr.sys` and `mredrflt.cat`,
+> and the catalogue the `.inf` declares is `MrEdrFlt.cat`.
 >
 > The rename was done as one coordinated change rather than a search and replace, because four
 > registry paths are resolved from the service name at runtime and the anti-tamper gate protects
 > all five services by a shared name prefix rather than by enumeration. A source-only rename
 > causes silent capability loss, not a build error.
 
-## Current release: v1.4.0
+## Releases
+
+The latest **published** release is **v1.4.0**. **1.5.0 is prepared and not yet published.**
+
+See `CHANGELOG.md` for what 1.5.0 changes and what is still known to be broken. Note that v1.4.0
+and earlier cannot start on a clean host at all (see the Requirements section), so the fix for
+that is 1.5.0 rather than anything you can do to an installed v1.4.0 beyond the manual step
+described there.
 
 **What ships, and is signed:**
 
@@ -36,9 +48,19 @@ On a scale of one to America, this NextGen EDR just made enterprise-grade defens
 | filesystem minifilter | `mredr.sys` + `mredrflt.cat` | **Microsoft attestation** (`Third Party Component CA 2014`), verified with `signtool verify /kp` |
 | user-mode agent | `mredr.exe` | EV code-signing, Macaroni Rockets LLC, SHA-384, timestamped |
 
-The driver loads on retail Windows with no test signing and no policy changes. Validated before
-release at **33 PASS / 0 MISS / 0 false positives** on the positive detection suite, with every
-capability lane reporting ARMED on a clean boot.
+The driver loads on retail Windows with no test signing and no policy changes.
+
+**On validation figures, read the date and the build.** The most recent positive-suite run this
+repository can point at is the 2026-12-01 rig matrix: **69 PASS / 1 MISS / 82 cells**, no false
+positives, with the specificity control holding and all 12 needles live. The single MISS is a
+base64-plus-XOR command line that other rules name with the correct pid. Earlier editions of this
+file cited "33 PASS / 0 MISS / 0 false positives" with no denominator, no date and no build; that
+figure is not reproducible from anything in the tree and has been removed.
+
+**Capability lanes do NOT all report ARMED on a clean boot, and this file used to claim they did.**
+Several lanes deterministically emit `CAPABILITY LOST` rows on any released build, because they
+depend on an entitlement no shippable build carries. The next section lists which, and the product
+reports it at runtime rather than hiding it.
 
 **What does NOT ship, and why.** Read this before taking the capability list below at face value:
 
@@ -50,21 +72,34 @@ capability lane reporting ARMED on a clean boot.
 * **The agent does not run as AM-PPL.** Same entitlement, same reason. An administrator can stop
   the agent, and `Microsoft-Windows-Threat-Intelligence` ETW is unavailable. See the ETW-TI section.
 * **The hypervisor is not shipped.** Demand-start, lab and research use only.
-* **The user-mode hook DLL is not shipped.** `HookDll.dll` provides the user-mode half of API
-  interception: **83 distinct detection types across 101 hook call sites**, plus two more whose
-  type is resolved at runtime. No release up to and including v1.4.0 carried it. CI did build it,
-  as part of the solution, and then staged only `mredr.exe`; the canonical build script did not
-  build it at all until 2026-11-22. On a host installed from such a release those call-site
-  detections are **unmeasured, which is not the same as clean**. Several categories it covers also
-  have independent kernel lanes that DO ship, so read its absence as losing the user-mode view
-  rather than a whole capability; detections it carries include the TLS-callback tamper guard, VEH
-  and hardware-breakpoint hook detection, and the `NtQuerySystemInformation` process-list
-  deception. It is unsigned: for a process created with `BLOCK_NON_MICROSOFT_BINARIES` the driver
-  clears `MITIGATION_SIGNATURE_OPT_IN` so it can map, and elsewhere it maps normally. That
-  mitigation demands a *Microsoft* signature, so code-signing this DLL would not remove that step.
-  The v1.4.0 agent configures kernel APC injection whether or not the DLL is present, and the
-  driver then reports a per-process row reading `HookDll coverage gap: pid=<n> (<name>) is RUNNING
-  and unprotected, and HookDll never mapped into it within 5s`.
+* **The user-mode hook DLL cannot arm, whether or not it ships.** `HookDll.dll` provides the
+  user-mode half of API interception: **83 distinct detection types across 101 hook call sites**,
+  plus two more whose type is resolved at runtime. No release up to and including v1.4.0 carried
+  it; the package manifest includes it from v1.5.0, so the file will be present and
+  signed, and the paragraph below is why that does not change what the product detects. CI did
+  build it, as part of the solution, and then staged only `mredr.exe`; the canonical build script
+  did not build it at all until 2026-11-22. On a host installed from such a release those
+  call-site detections are **unmeasured, which is not the same as clean**. Several categories it
+  covers also have independent kernel lanes that DO ship, so read its absence as losing the
+  user-mode view rather than a whole capability; detections it carries include the TLS-callback
+  tamper guard, VEH and hardware-breakpoint hook detection, and the `NtQuerySystemInformation`
+  process-list deception. It is unsigned: for a process created with
+  `BLOCK_NON_MICROSOFT_BINARIES` the driver clears `MITIGATION_SIGNATURE_OPT_IN` so it can map,
+  and elsewhere it maps normally. That mitigation demands a *Microsoft* signature, so code-signing
+  this DLL would not remove that step.
+  🔑 **But signing and packaging are not what blocks it.** The injection lane needs the same
+  entitlement as ELAM and AM-PPL, and the chain is short: `MREDR_REGISTER_SERVICE_PID` requires an
+  AM-PPL caller, that registration is the only writer of the driver's `g_ServicePid`,
+  `IsCallerTrustedService()` returns FALSE while it is zero, and `MREDR_SET_INJECT_CONFIG` refuses
+  on that gate with `STATUS_ACCESS_DENIED`. The injector's `g_ConfigSet` therefore stays false and
+  `DllInjector::TryInject` returns on its first line. Measured on the lab rig 2026-11-22, with the
+  DLL deployed beside the agent and after a real reboot: `sc qprotection` reported `PROTECTION:
+  NONE`, `tasklist /m HookDll.dll` listed zero processes, a freshly spawned process did not map
+  it, and the agent's own row named the cause as the kernel rejecting the injection config. So
+  shipping this DLL would deliver a file that can never be injected; it is not a packaging change,
+  and that is why it is listed here beside ELAM rather than as a to-do. Since 2026-11-22 the agent
+  checks the DLL is present before sending the config IOCTL and emits an explicit `CAPABILITY
+  LOST` row when it is absent, instead of configuring injection for a path that is not there.
 * **The product does not register with Windows Security Center**, which also requires MVI. It
   coexists with Microsoft Defender rather than replacing it; expect both to be active.
 * **The BYOVD runtime blocklist is inert.** It reads a value written by out-of-band update tooling
@@ -111,7 +146,7 @@ A Windows kernel-mode EDR featuring an Intel VT-x hypervisor with EPT-based memo
   4. **Default** → `UnknownImage` (loader decides)
 - **Boot-phase statistics** — total/good/bad/unknown/verify-failed counters emitted to `DbgPrint` at `BdCbStatusOptionalDriversComplete`
 - **ETW provider** (`A1B2C3D4-E5F6-7890-ABCD-EF1234567890`) — `EtwRegister` at driver load; three event IDs: `BootDriverClassified(1)`, `KnownBadBlocked(2)`, `VerifyFailed(3)`; each carries the image name (UTF-16) and classification code — accessible to xperf, WPA, and SIEM collectors without the TUI running
-- **Secure ETW events (reception)** — ⚠ **NOT IMPLEMENTED, and not available in the current signing posture.** This previously claimed the driver activated ETW-TI reception via `EtwRegisterSecurityProvider`. It does not: that API appears nowhere in the driver. The only ELAM mechanism is the `NORTONAV_GET_ELAM_HANDOFF` IOCTL, which hands a cookie **to the user-mode agent** so the agent can configure itself as AntiMalware-Light PPL. ETW-TI is then consumed in user mode (see the ETW-TI Consumer section), and that consumption requires AM-PPL, which requires an antimalware EKU issued only through Microsoft Virus Initiative membership. An EV code-signing certificate cannot carry it. **Measured on a test-signed build: the lane never establishes and the product reports its own `CAPABILITY LOST: ETW lane ETW-TI ... Threat-Intelligence telemetry is BLIND`.**
+- **Secure ETW events (reception)** — ⚠ **NOT IMPLEMENTED, and not available in the current signing posture.** This previously claimed the driver activated ETW-TI reception via `EtwRegisterSecurityProvider`. It does not: that API appears nowhere in the driver. The only ELAM mechanism is the `MREDR_GET_ELAM_HANDOFF` IOCTL, which hands a cookie **to the user-mode agent** so the agent can configure itself as AntiMalware-Light PPL. ETW-TI is then consumed in user mode (see the ETW-TI Consumer section), and that consumption requires AM-PPL, which requires an antimalware EKU issued only through Microsoft Virus Initiative membership. An EV code-signing certificate cannot carry it. **Measured on a test-signed build: the lane never establishes and the product reports its own `CAPABILITY LOST: ETW lane ETW-TI ... Threat-Intelligence telemetry is BLIND`.**
 - ELAM unload writes final boot-phase statistics to `DbgPrint` and calls `IoUnregisterBootDriverCallback` + `EtwUnregister`
 
 ### Filesystem Minifilter (FsFilter)
@@ -128,7 +163,9 @@ A Windows kernel-mode EDR featuring an Intel VT-x hypervisor with EPT-based memo
 - VAD tree exploitation for image integrity verification
 - Shadow Stack (CET) verification for thread call stack integrity
 - Code injection detection via thread call stack inspection
-- **WFP network callout** — `FwpsCalloutRegister` + `FwpmFilterAdd` on `FWPM_LAYER_OUTBOUND_TRANSPORT_V4`; PID-attributed connection tuples; configurable block list via `--block-ports <port,port,...>`; built-in suspicious-port heuristics (Metasploit 4444, Tor 9001/9002, IRC 6667, Back Orifice 31337, etc.) surface as Warning events in the detection queue, TUI, JSONL, and Elasticsearch
+- **WFP network callout** — `FwpsCalloutRegister` + `FwpmFilterAdd` on `FWPM_LAYER_OUTBOUND_TRANSPORT_V4`; PID-attributed connection tuples; built-in suspicious-port heuristics (Metasploit 4444, Tor 9001/9002, IRC 6667, Back Orifice 31337, etc.) surface as Warning events in the detection queue, TUI, JSONL, and Elasticsearch.
+
+  ⚠ **`--block-ports` DOES NOT BLOCK on released builds, and this bullet used to advertise it as if it did.** The flag parses, and the list is sent to the driver with `MREDR_SET_NETWORK_CONFIG`, which is hard-gated on `IsCallerTrustedService()` — reachable only from a registered AM-PPL agent, which needs a Microsoft-issued antimalware certificate this product does not have. So the IOCTL returns `STATUS_ACCESS_DENIED` on every build you can download, and no filter is installed. The agent now reports that refusal as a capability-lost detection row instead of printing a success line, so passing the flag tells you it did not work rather than leaving you to assume it did. **Observation is real; enforcement is not.** Do not read an absence of WFP block events as the filter working.
 
 ### Hook Detection
 - **SSDT integrity** — baseline snapshot of `nt!KiServiceTable` taken at driver load; subsequent scans compare live entries against the snapshot and alert on any modified syscall dispatch pointer
@@ -163,8 +200,48 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 #### User-Mode — AMSI Provider (`AmsiProvider.dll`)
 - COM in-process server implementing `IAntimalwareProvider` (CLSID `{C18BED31-4E42-4E0F-B00D-A7E3FE09E18D}`)
 - Registered under `HKLM\SOFTWARE\Microsoft\AMSI\Providers\` — receives every `AmsiScanBuffer` call from PowerShell, VBScript, .NET, and other AMSI-aware hosts
-- Keyword detection engine covers: Mimikatz invocations, credential-theft commands, PowerSploit/PowerView/BloodHound, AMSI bypass reflection patterns, shellcode stager strings, Meterpreter/Cobalt Strike indicators
-- Self-registers via `regsvr32 AmsiProvider.dll`; self-unregisters via `regsvr32 /u AmsiProvider.dll`
+- Keyword engine of 688 needles covering Mimikatz invocations, credential-theft commands,
+  PowerSploit/PowerView/BloodHound, AMSI bypass reflection patterns, shellcode stager
+  strings and Meterpreter/Cobalt Strike indicators. **677 of the 688 entries can only ever
+  log**: all 11 blocking entries also appear in this table, so the signal-only remainder is
+  688 - 11, not 688 - 2. (Measured 2026-11-30 by parsing both arrays out of the source two
+  independent ways, which agreed: 688 entries, 682 of them distinct, 11 present in both
+  tables. This line read 686 until then.)
+  `AMSI_RESULT_DETECTED` is not a telemetry row: it is 32768, and PowerShell's
+  `AmsiResultIsMalware` gate turns it into "This script contains malicious content" and
+  refuses to run the script. So only the separate 11-entry `kBlockingKeywords[]` list can
+  block - EICAR, the `sekurlsa::`/`kerberos::`/`lsadump::` command grammar, and three
+  named tools - and `scripts/check-amsi-fp.py` holds that list to zero hits across 587
+  Microsoft-shipped scripts. Before the split, every needle was a block vote, and 36 of
+  them were measured firing on Microsoft's own in-box content: 30 of 77 modules under
+  `System32\WindowsPowerShell\v1.0\Modules`, 16 of 79 under `Program Files` including
+  PowerShellGet and Pester, and 37 of 261 scripts under `C:\Windows\diagnostics`.
+  Adding to the blocking list is a prevention change and needs measured FP evidence.
+- 🚨 **`AmsiProvider.dll` is not in any release, so this lane is not live on any installed
+  host.** `scripts/New-AgentPackage.ps1`'s `$MANIFEST` is exactly `mredr.exe` and
+  `HookDll.dll`; `.github/workflows/release.yml` stages only `mredr.exe`;
+  `scripts/Sign-Agent.ps1` signs those two. The DLL builds, and it registers itself
+  correctly under `HKLM\SOFTWARE\Microsoft\AMSI\Providers\` via
+  `regsvr32 AmsiProvider.dll` (`regsvr32 /u` to remove), but you have to build and copy it
+  yourself. Note that the agent raises a High **CAPABILITY LOST: our AMSI provider is not
+  registered** row on every host, which reads as a prompt to run that command: before the
+  split above, following that prompt is what would have blocked a third of the Windows
+  troubleshooters.
+- **`regsvr32` now tells you the truth.** `DllRegisterServer` checks all three registry
+  steps, fails as a whole if any of them fails, and best-effort deletes what it already
+  wrote. Until 2026-11-30 the third step (the `AMSI\Providers` key, the one that actually
+  makes `amsi.dll` load us) assigned its return code only to decide whether to close the
+  handle and the function ended in an unconditional `return S_OK`, so on a host that denies
+  that write (tamper protection on the provider list, a hardening GPO, a non-elevated
+  `regsvr32`) the tool printed "DllRegisterServer ... succeeded" while the provider was
+  never registered and nothing ever loaded the DLL. `DllUnregisterServer` discarded all
+  three delete results the same way: a key that is already absent is still not an error,
+  but a key that exists and will not delete now returns that failure instead of `S_OK`.
+- Self-integrity re-checks the `Scan()` prologue, the COM vtable pointer and `Scan` slot, a
+  keyword-table canary, and the resolved address of `kernel32!GetProcAddress`, all
+  baselined on the first `Scan()` call. The last of those is an export-resolution check and
+  its log line now says so; it was labelled an IAT hook check until 2026-11-30, and nothing
+  in the provider reads its own import address table.
 - Logs detections to `norton_amsi_detections.log` alongside the binary
 
 ### Detection Engine
@@ -226,7 +303,7 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 - **Security log (extended)** — EIDs 4624/4625 (logon/failure with type filter), 4648 (explicit credential logon / pass-the-hash), 4672 (SeDebug/SeTcb privilege assignment), 4688 (process creation with suspicious command-line heuristics), 4697 (service install), 4698/4702 (scheduled task create/update), 4720/4726 (account create/delete), 4732/4733 (admin group membership changes)
 - **Task Scheduler** — `Microsoft-Windows-TaskScheduler/Operational` EIDs 106/129/140/141; surfaces scheduled task registration and execution as persistence indicators
 - **Windows Defender** — `Microsoft-Windows-Windows Defender/Operational` EIDs 1116/1117 (threat detection and action), 5001 (real-time protection disabled — tamper detection, Critical severity)
-- **Print Spooler** — `Microsoft-Windows-PrintSpooler/Operational` EID 316; printer driver installation flagged as High severity (PrintNightmare vector)
+- **Print Service** — `Microsoft-Windows-PrintService/Operational` EID 316; printer driver installation flagged as High severity (PrintNightmare vector). This channel ships **disabled** on Windows 11, so the lane reports a capability-absent row until it is enabled with `wevtutil sl Microsoft-Windows-PrintService/Operational /e:true`
 - **RDP logon** — `Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational` EID 1149; successful RDP authentication with source IP surfaced as Medium severity lateral movement indicator
 - **BITS Client** — `Microsoft-Windows-Bits-Client/Operational` EIDs 3/59/60; background transfer job creation and completion flagged for T1197 persistence and exfiltration detection
 
@@ -240,11 +317,11 @@ All hook detections emit a `KERNEL_STRUCTURED_NOTIFICATION` with severity Critic
 - **Inline hooks** patch each function's prologue with a 14-byte absolute `JMP [RIP+0]` + 8-byte address, catching callers who resolve APIs via `GetProcAddress` at runtime (IAT patching alone misses these); `IsSafeToCopy` rejects prologues containing relative branches or RIP-relative memory operands before patching
 - **Trampolines** per hook: displaced prologue bytes (14) + `JMP` back to `target+14`; allocated in a single `PAGE_EXECUTE_READWRITE` pool; `GetCallThrough()` returns the trampoline when inline hooks are active so IAT stubs don't re-enter the patched prologue
 - **SetWindowsHookEx** intentionally excluded — it reaches only GUI message-loop threads and is irrelevant for the targeted injection/persistence APIs
-- Telemetry reported via named pipe `\\.\pipe\NortonEDR_HookDll` using a tab-delimited line protocol (`SEVERITY\tCALLER_PID\tAPI_NAME\tTARGET_PID\tDETAIL\n`)
+- Telemetry reported via named pipe `\\.\pipe\MrEdr_HookDll` using a tab-delimited line protocol (`SEVERITY\tCALLER_PID\tAPI_NAME\tTARGET_PID\tDETAIL\n`)
 - The agent hosts a multi-client pipe server thread; each client connection is dispatched to a detached thread for concurrent handling
 - `DllMain` calls `InstallHooks`/`RemoveHooks` automatically; exports allow explicit control
 - **Kernel APC injection** — `DllInjector.cpp` hooks `ImageLoadNotifyRoutine`; on every `ntdll.dll` map the loading thread is used as the APC target (`PsGetCurrentThread()`); path buffer allocated in the target process via `ZwAllocateVirtualMemory(NtCurrentProcess())` while attached; `KeInitializeApc`/`KeInsertQueueApc` queues `LoadLibraryW(hookDllPath)` for user-mode delivery; system processes (`smss`, `csrss`, `wininit`, `lsass`) and the agent itself are excluded
-- **IOCTL `NORTONAV_SET_INJECT_CONFIG`** — at startup the agent sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection then applies to all subsequent process creations. Since 2026-11-22 the agent checks the DLL is actually present first and skips this IOCTL when it is not, which leaves the driver unconfigured (`TryInject` returns on its first line) rather than queueing injections of a path that is not there
+- **IOCTL `MREDR_SET_INJECT_CONFIG`** — at startup the agent sends `LoadLibraryW` VA (valid in all processes — shared DLL section, boot-time ASLR only), HookDll full path, and own PID to the driver; injection then applies to all subsequent process creations. Since 2026-11-22 the agent checks the DLL is actually present first and skips this IOCTL when it is not, which leaves the driver unconfigured (`TryInject` returns on its first line) rather than queueing injections of a path that is not there
 
 ### Adversary Deception
 
@@ -276,7 +353,7 @@ A four-layer deception stack that serves false data to attackers instead of bloc
 - `HvDeceptionInit()` / `HvDeceptionCleanup()` called from `HvEntry.cpp` `DriverEntry` / `HvUnload`; EPT read violation dispatch wired into `HvHandleVmExit` before the general `HvEptHandleViolation` path
 
 **NtQuerySystemInformation process list falsification** (`HookDll/HookDll.cpp`)
-- `Hook_NtQuerySystemInformation` intercepts class 5 (`SystemProcessInformation`) calls; walks the `SYSTEM_PROCESS_INFORMATION` linked list and unlinks entries whose image names match known EDR process names (`NortonEDR.exe`, `mredr.exe`, `MsMpEng.exe`, `SentinelAgent.exe`, `CSFalconService.exe`) by patching `NextEntryOffset`; first-entry removal uses `MoveMemory` to slide the buffer
+- `Hook_NtQuerySystemInformation` intercepts class 5 (`SystemProcessInformation`) calls; walks the `SYSTEM_PROCESS_INFORMATION` linked list and unlinks entries whose image names match known EDR process names (`MrEdr.exe`, `mredr.exe`, `MsMpEng.exe`, `SentinelAgent.exe`, `CSFalconService.exe`; the comparison is `_stricmp`, so the first two are the same needle and four distinct names are concealed, not five) by patching `NextEntryOffset`; first-entry removal uses `MoveMemory` to slide the buffer
 - A decoy `svchost_config.exe` entry is injected as a honeypot — any tool that specifically enumerates for and interacts with this process is immediately flagged
 
 ### Weaver Ant / China Chopper APT Coverage
@@ -311,7 +388,41 @@ Targeted detections for Sygnia-documented Weaver Ant (Chinese-nexus APT) techniq
 - Events emitted as **ECS (Elastic Common Schema)** documents — `@timestamp`, `agent.name`, `host.name`, `event.kind/category/severity/action`, `process.pid`, `rule.name`, `message`, `mredr.method`, `mredr.details`
 - Severity mapped to ECS numeric scale: Critical=100, High=75, Medium=50, Low=25, Info=10
 - Configurable batch size (50 events) and flush interval (5 s); queue capped at 1 000 events
-- Supports **API key** auth (`--elastic-api-key`) or **HTTP Basic** auth (`--elastic-user` / `--elastic-pass`); optional TLS verification skip (`--elastic-no-verify`) for self-signed certs
+- A `_bulk` reply is **parsed per document, not just for its status code.** Elasticsearch
+  answers `_bulk` with HTTP 200 and reports each document's fate inside the body, so a 200 is
+  not delivery. Rejections are counted in `mredr.shipper.total_rejected` (distinct from
+  `total_dropped`, which is local queue shedding) and logged with the reason; a reply that
+  cannot be parsed is counted as `batches_unconfirmed` rather than filed as either outcome.
+  Rejected documents are **not** re-queued, because a rejection is deterministic and a retry
+  would loop while duplicating the documents that did land.
+
+> **⚠ Do not point the Windows agent and the Linux agent at the same index yet.**
+>
+> Both default to `mrockets-edr`, and they write **incompatible types for one field**: the
+> Windows agent emits `mredr.details` as a **string** (a pipe-delimited evidence blob), the
+> Linux agent emits it as an **object**. Elasticsearch expands dots in field names, so both
+> target the same mapping path, and it cannot be `text` and `object` at once. Whichever agent
+> writes first fixes the type; the other's documents are then rejected per-document inside an
+> HTTP 200, with this reason:
+>
+> ```
+> object mapping for [mredr.details] tried to parse field [details] as object,
+> but found a concrete value
+> ```
+>
+> There is no index template in this repository, so the mapping is whatever dynamic mapping
+> made it. Until the two shapes are reconciled, give each agent its own index
+> (`--elastic-index` on Windows, `MROCKETS_ELASTIC_INDEX` on Linux). The CSPM scanner is
+> already separate (`mrockets-cspm`) and is unaffected.
+>
+> Reconciling them is a **migration**, not just a code change: changing either side's type
+> breaks the existing mapping on any index that already holds that lane's documents, so it
+> needs a new index or a reindex either way. The Linux object is the better-structured of the
+> two and is the shape to converge on.
+- Supports **API key** auth or **HTTP Basic** auth; optional TLS verification skip (`--elastic-no-verify`) for self-signed certs
+- **Prefer `--elastic-api-key-file <path>`.** A path is not a secret, so it is safe on the command line and in the service `ImagePath`; the agent refuses to read the file unless its DACL grants read to SYSTEM, Administrators and TrustedInstaller only. Prepare it with `icacls "<file>" /inheritance:r /grant *S-1-5-18:R /grant *S-1-5-32-544:F`
+- `--elastic-api-key`, `--elastic-user` and `--elastic-pass` put the credential in this process's command line, which any local user can read and which the agent's own command-line scanners collect. `--install-service` **refuses** `--elastic-api-key` and `--elastic-pass` outright, because everything after it is copied into `HKLM\SYSTEM\CurrentControlSet\Services\<name>`, readable by `BUILTIN\Users` by default. A credential in a `--elastic-host` URL (`https://user:pass@host:9200`) is refused the same way, and never worked regardless: the host/port split takes everything before the last `:` as the host, so the credential becomes part of a hostname no DNS resolves
+- The secondary sinks (Splunk HEC, Sentinel, Sumo, webhook) have **no** file-based credential channel, so they cannot be configured on a service install at all
 - Default index: `mrockets-edr`; enabled via `--elastic-host https://host:9200`
 
 ---
@@ -320,13 +431,13 @@ Targeted detections for Sygnia-documented Weaver Ant (Chinese-nexus APT) techniq
 
 ### Running pre-built binaries (GitHub Releases)
 
-Pre-compiled binaries are available on the [Releases](../../releases) page. Because the drivers are test-signed (not production-signed), the target machine must have test signing enabled before loading them:
+Pre-compiled binaries are available on the [Releases](../../releases) page.
 
-```
-bcdedit /set testsigning on
-```
+**Released drivers are production-signed and do NOT need test signing.** v1.3.0 onward ships a Microsoft-attested kernel driver alongside an EV-signed user-mode agent, so it loads on a stock Windows install with Secure Boot on and nothing reconfigured.
 
-Reboot after running this command. To disable test signing after use:
+This section used to open by saying the drivers were test-signed and instructing every reader to turn test signing ON and reboot. That instruction outlived the signing work it described, and it is not a harmless staleness: it tells an operator to put their machine into a state where **any** unsigned kernel driver loads, which is a durable reduction in that host's code-integrity posture, applied to install a product whose job is to defend it. It also survives the uninstall, because nothing in this product turns it back off.
+
+Test signing is needed only for **locally built** drivers, which carry a development certificate; see [Building from source](#building-from-source), which requires a VM in `TESTSIGNING` mode. If you enabled it on a machine that only runs released binaries, or on this product's earlier advice, turn it back off and reboot:
 
 ```
 bcdedit /set testsigning off
@@ -334,8 +445,32 @@ bcdedit /set testsigning off
 
 **Additional runtime requirements:**
 - Windows 10 20H1 or later (x64)
+- **The Visual C++ runtime, which 1.5.0 ships for you.** The agent load-time imports
+  `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll`, and `HookDll.dll` imports
+  `VCRUNTIME140.dll`. Without them the loader fails the agent with `0xC0000135`
+  (`STATUS_DLL_NOT_FOUND`) before any agent code runs, which is exactly how v1.3.0 and v1.4.0
+  came to be unable to start from their own archives. **From 1.5.0 the package carries all three
+  app-local, beside `mredr.exe`, so there is nothing for you to install.** They are Microsoft's
+  own files, taken from the Visual Studio redistributable and still carrying Microsoft's
+  signature; the packager refuses to build an archive without them. If you are on v1.4.0 or
+  earlier you must install the Microsoft Visual C++ Redistributable for Visual Studio 2015-2022
+  (x64) yourself, or place those three DLLs beside the agent by hand.
 - Intel CPU with VT-x and EPT support (for `mredrhv.sys`)
 - `capa.exe` (FLARE) on `PATH` or alongside `mredr.exe` for capabilities scanning
+
+> **Releases up to and including v1.4.0 cannot start, and this is why.** The agent also
+> load-time imports `libcrypto-3-x64.dll` (OpenSSL 3.x), and **no published archive contains
+> it.** Measured by parsing the import directory of the agent inside both published zips: 33
+> ordinary imports, an empty delay-load directory, `libcrypto-3-x64.dll` among them, and the
+> DLL absent from the archive. v1.3.0 shipped three files and still missed it; v1.4.0 shipped
+> `mredr.exe` alone and missed that plus `HookDll.dll` and `AmsiProvider.dll`. The cause was
+> that the set of files the package owed was a hand-written list, and nothing ever compared it
+> to what the binary asks the loader for. `scripts/check-package-imports.py` now derives that
+> set from the image itself and fails the build when any non-OS import is neither packaged nor
+> documented here. If you are running v1.4.0 or earlier, place `libcrypto-3-x64.dll` (OpenSSL
+> 3.x, x64) beside `mredr.exe` by hand. The 1.5.0 package carries it, along with the Visual C++
+> runtime DLLs, but 1.5.0 is not published yet, so the manual step is the only fix available
+> today.
 
 ### Building from source
 
@@ -343,6 +478,38 @@ bcdedit /set testsigning off
 - Visual Studio 2022, C++20, WDK (or EWDK)
 - vcpkg with `yara` package installed
 - `capa.exe` (FLARE) on `PATH` or alongside the agent binary for capabilities scanning
+
+Build with `scripts\Build-Windows.ps1`, not a bare project build. MSBuild derives its output
+directory from `SolutionDir`, so a bare build puts a second `mredr.exe` under
+`NortonEDR\x64\Release\` while every signing and packaging script reads
+`x64\Release\`. Two files of the same name, one of them stale, is a wrong-binary hazard, and
+on 2026-11-29 the canonical path was found holding an image two days older than the tree.
+
+The build now writes `x64\Release\build-record.json` recording, per artifact, a hash of the
+source set its project declares and the SHA256 of the unsigned link output.
+`scripts\Sign-Agent.ps1` refuses to sign unless that source set still matches the tree, and
+`scripts\New-AgentPackage.ps1` refuses to package anything whose signed hash is not the one
+signing produced. Every other gate in the release path checks the *signature*, which a stale
+binary satisfies perfectly; this is the only thing that checks the *build*.
+
+### Running the guards
+
+```
+pwsh scripts\Invoke-AllGuards.ps1              # every static guard
+pwsh scripts\Invoke-AllGuards.ps1 -IncludeSlow # plus the YARA false-positive gate
+pwsh scripts\Invoke-AllGuards.ps1 -ListOnly    # the registry, and nothing else
+```
+
+This is the only thing that runs more than one guard. **The GitHub Actions workflows in
+`.github/` do not run**: this repository publishes signed binaries only, so the source and its
+workflows never reach the remote, and a step added to `ci.yml` executes nowhere. Treat the
+workflow files as documentation of intent and this script as the control.
+
+It reports `PASS`, `FAIL`, `UNRUNNABLE`, `DEFERRED` and `RIG-ONLY` separately, because a guard
+whose interpreter is missing has not passed, and it fails if the tree contains a
+`check-*`/`audit-*` script, or anything under `tests/`, that its registry does not name. The
+two suites under `tests/positive/` are the positive half of the evidence and can only run
+against an installed agent on a guest; no static guard substitutes for them.
 
 ---
 
