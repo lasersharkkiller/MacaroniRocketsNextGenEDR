@@ -1,0 +1,74 @@
+MacaroniRocketsEDR Free Use License
+
+Copyright (C) 2026 Macaroni Rockets LLC. All rights reserved.
+
+This license covers the MacaroniRocketsEDR software and the binaries, packages
+and container images built from it (the "Software"). The Software is
+proprietary. It is licensed, not sold. Using the Software means you accept
+these terms.
+
+1. FREE USE
+
+   Macaroni Rockets LLC grants you a free, non-exclusive, non-transferable,
+   revocable license to install and run the Software in binary form, on any
+   number of computers, servers, virtual machines and clusters that you own or
+   control, for any lawful purpose, including commercial use inside your own
+   organization. No fee is charged.
+
+   You may make the copies you need to do that: installing it, backup copies,
+   and mirrors in a private package repository or container registry that only
+   your organization uses.
+
+2. RESTRICTIONS
+
+   Except as this license allows, or as applicable law requires despite this
+   license, you may not:
+
+   (a) sell, rent, lease, sublicense or charge anyone for the Software, or
+       redistribute it to anyone outside your organization, alone or bundled
+       with anything else. Point others to the official download location
+       instead;
+   (b) modify, translate or make derivative works of the Software;
+   (c) reverse engineer, decompile or disassemble the Software;
+   (d) remove or change any copyright, trademark or license notice in it;
+   (e) use the Software's name or the Macaroni Rockets name to endorse or
+       promote another product without written permission.
+
+   This license grants no right to the source code.
+
+3. THIRD-PARTY COMPONENTS
+
+   The Software includes or links components that are licensed under their
+   own terms. Those terms, not this license, govern those components, and
+   nothing in this license limits the rights they give you. Their notices and
+   license texts ship with the Software (for example THIRD-PARTY-LICENSES).
+
+4. UPDATES
+
+   These terms also cover updates of the Software, unless an update comes with
+   different terms.
+
+5. TERMINATION
+
+   This license ends automatically if you break any of its terms. You must
+   then stop using the Software and delete every copy. Sections 3, 6 and 7
+   continue to apply after it ends.
+
+6. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. SECURITY SOFTWARE
+   CAN MISS THREATS AND CAN REPORT ACTIVITY THAT IS NOT A THREAT; YOU ARE
+   RESPONSIBLE FOR HOW YOU DEPLOY IT AND FOR WHAT YOU DO WITH ITS RESULTS.
+
+7. LIMITATION OF LIABILITY
+
+   TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL MACARONI ROCKETS
+   LLC OR ITS CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE, INCLUDING LOST
+   DATA, LOST PROFITS AND BUSINESS INTERRUPTION.
+
+Contact: packages@macaronirockets.com
+Homepage: https://macaronirockets.com
