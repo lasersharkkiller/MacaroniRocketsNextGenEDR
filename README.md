@@ -2,6 +2,10 @@
 
 On a scale of one to America, this NextGen EDR just made enterprise-grade defense free. Built by a Norton, carrying forward a name rooted in cybersecurity history, reimagined for modern threats.
 
+<img src="assets/nvidia-inception-program-badge-rgb-for-screen.png" alt="NVIDIA Inception Program" height="56">
+
+Macaroni Rockets LLC is a member of NVIDIA Inception and of the Microsoft AI Cloud Partner Program.
+
 > **Naming.** The product is **Macaroni Rockets NextGen EDR**, from Macaroni Rockets LLC. The
 > rename covers every identifier a deployment or a query can depend on **as of v1.4.0**: the
 > services are `MrEdr` (agent), `MrEdrFlt` (minifilter) and `MrEdrElam` (ELAM), the binaries are
