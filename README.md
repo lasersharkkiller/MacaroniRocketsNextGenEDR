@@ -8,7 +8,7 @@ Macaroni Rockets LLC is a member of NVIDIA Inception and of the Microsoft AI Clo
 
 ## Releases
 
-The latest **published** release is **v1.4.0**. **1.5.0 is prepared and not yet published.**
+The latest **published** release is **v1.5.0**.
 
 See `CHANGELOG.md` for what 1.5.0 changes and what is still known to be broken. Note that v1.4.0
 and earlier cannot start on a clean host at all (see the Requirements section), so the fix for
@@ -433,8 +433,8 @@ bcdedit /set testsigning off
 - `capa.exe` (FLARE) on `PATH` or alongside `mredr.exe` for capabilities scanning
 
 > **Releases up to and including v1.4.0 cannot start, and this is why.** The agent also
-> load-time imports `libcrypto-3-x64.dll` (OpenSSL 3.x), and **no published archive contains
-> it.** Measured by parsing the import directory of the agent inside both published zips: 33
+> load-time imports `libcrypto-3-x64.dll` (OpenSSL 3.x), and **no archive up to and including
+> v1.4.0 contained it.** Measured by parsing the import directory of the agent inside both published zips: 33
 > ordinary imports, an empty delay-load directory, `libcrypto-3-x64.dll` among them, and the
 > DLL absent from the archive. v1.3.0 shipped three files and still missed it; v1.4.0 shipped
 > `mredr.exe` alone and missed that plus `HookDll.dll` and `AmsiProvider.dll`. The cause was
@@ -443,8 +443,7 @@ bcdedit /set testsigning off
 > set from the image itself and fails the build when any non-OS import is neither packaged nor
 > documented here. If you are running v1.4.0 or earlier, place `libcrypto-3-x64.dll` (OpenSSL
 > 3.x, x64) beside `mredr.exe` by hand. The 1.5.0 package carries it, along with the Visual C++
-> runtime DLLs, but 1.5.0 is not published yet, so the manual step is the only fix available
-> today.
+> runtime DLLs, so upgrading to v1.5.0 also fixes it.
 
 ### Building from source
 
