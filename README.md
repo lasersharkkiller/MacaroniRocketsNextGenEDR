@@ -6,36 +6,6 @@ On a scale of one to America, this NextGen EDR just made enterprise-grade defens
 
 Macaroni Rockets LLC is a member of NVIDIA Inception and of the Microsoft AI Cloud Partner Program.
 
-> **Naming.** The product is **Macaroni Rockets NextGen EDR**, from Macaroni Rockets LLC. The
-> rename covers every identifier a deployment or a query can depend on **as of v1.4.0**: the
-> services are `MrEdr` (agent), `MrEdrFlt` (minifilter) and `MrEdrElam` (ELAM), the binaries are
-> `mredr.exe`, `mredr.sys`, `mredrelam.sys` and `mredrhv.sys`, the data root is
-> `C:\ProgramData\MacaroniRocketsEDR\`, and the telemetry fields are `mredr.method` /
-> `mredr.details` shipping to index `mrockets-edr`.
->
-> It is essentially complete inside the driver. Counted by grep on 2026-12-03: **1** string
-> literal still reads `NortonEDR`, **6** read `MacaroniRocketsEDR`, and **171** read `MrEdr`.
-> None of the remainder is an identifier anything can depend on.
->
-> An earlier version of this paragraph claimed 172 literals still carried the old name and quoted
-> an alert string of the form `ANTI-TAMPER: ... delisted from PsLoadedModuleList`. No such string
-> exists in the source; the driver's anti-tamper rows all begin `ANTI-TAMPER CRITICAL:`. The
-> paragraph had been rewritten by a blanket search and replace, which swapped the very name it
-> existed to warn about and left the claim self-refuting. It is restated here from measurement.
->
-> Two exceptions are deliberate, so that everything in this document stays greppable. **Source
-> directories keep their original names** (`NortonEDR/`, `NortonEDRDriver/`, `NortonEDRElam/`,
-> `NortonEDRHypervisor/`): they are internal and unshipped, and renaming them would cascade into
-> every project file, include path and CI path for no user-visible gain. And the **minifilter's
-> `.inf` keeps its filename** while the identifiers inside it are renamed. So a built driver
-> package legitimately contains `NortonEDRDriver.inf` next to `mredr.sys` and `mredrflt.cat`,
-> and the catalogue the `.inf` declares is `MrEdrFlt.cat`.
->
-> The rename was done as one coordinated change rather than a search and replace, because four
-> registry paths are resolved from the service name at runtime and the anti-tamper gate protects
-> all five services by a shared name prefix rather than by enumeration. A source-only rename
-> causes silent capability loss, not a build error.
-
 ## Releases
 
 The latest **published** release is **v1.4.0**. **1.5.0 is prepared and not yet published.**
