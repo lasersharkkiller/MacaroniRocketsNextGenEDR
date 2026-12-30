@@ -6,10 +6,6 @@ On a scale of one to America, this NextGen EDR just made enterprise-grade defens
 
 Macaroni Rockets LLC is a member of NVIDIA Inception and of the Microsoft AI Cloud Partner Program.
 
-<p>
-  <a href="https://www.kickstarter.com/projects/free-edr/cybersecurity-for-everyone-beyond-the-snapshot"><img src="https://macaronirockets.com/assets/img/kickstarter/kickstarter-logo-k-green.png" alt="" height="22" align="absmiddle"> <strong>Support Us on Kickstarter</strong></a>
-</p>
-
 > **Naming.** The product is **Macaroni Rockets NextGen EDR**, from Macaroni Rockets LLC. The
 > rename covers every identifier a deployment or a query can depend on **as of v1.4.0**: the
 > services are `MrEdr` (agent), `MrEdrFlt` (minifilter) and `MrEdrElam` (ELAM), the binaries are
