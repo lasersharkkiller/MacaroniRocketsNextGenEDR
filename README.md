@@ -2,7 +2,7 @@
 
 On a scale of one to America, this NextGen EDR just made enterprise-grade defense free. Built by a Norton, carrying forward a name rooted in cybersecurity history, reimagined for modern threats.
 
-<img src="assets/nvidia-inception-program-badge-rgb-for-screen.png" alt="NVIDIA Inception Program" height="56">
+<img src="assets/nvidia-inception-program-partner.jpg" alt="NVIDIA Inception Program Partner" height="86">
 
 Macaroni Rockets LLC is a member of NVIDIA Inception and of the Microsoft AI Cloud Partner Program.
 
